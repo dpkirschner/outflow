@@ -5,6 +5,12 @@ from 0 each month). Each section is drafted from commit subjects by
 git-cliff (`cliff.toml`) through `scripts/release.py`; big releases open
 with a short summary. See `docs/RELEASING.md`.
 
+## v2026.11.9 (2026-11-26)
+
+### Features
+
+- flow: a range select on the transaction list widens a search past the selected month: the last 3, 6 or 12 months, or all time. The figures above stay on the month; an empty search offers "Search all time" (ho-ssz) ([f7d51ab](https://github.com/dpkirschner/outflow/commit/f7d51ab))
+
 ## v2026.11.8 (2026-11-15)
 
 The embedded chart, tuned for a wall tablet read from across the room

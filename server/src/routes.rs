@@ -2021,6 +2021,16 @@ mod tests {
 
         let q = "/transactions?merchant=streamflix%20com&since=2025-11-01&until=2026-10-31";
         assert_eq!(txn_ids(app.clone(), q).await, ["sf10", "sf8", "sf9"]);
+        // A text search with no date params reaches every month (Flow's
+        // "All time" range); a period keeps it to that month.
+        assert_eq!(
+            txn_ids(app.clone(), "/transactions?q=streamflix").await,
+            ["sf10", "sf8", "sf9"]
+        );
+        assert_eq!(
+            txn_ids(app.clone(), "/transactions?q=streamflix&period=2026-09").await,
+            ["sf9"]
+        );
 
         let ignore = serde_json::json!({ "merchant": "streamflix com", "ignored": true });
         assert_eq!(

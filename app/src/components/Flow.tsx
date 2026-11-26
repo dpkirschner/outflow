@@ -1046,12 +1046,43 @@ interface Block {
 
 // The transaction table's own narrowing, kept for the session (module
 // scope outlives the component, like Holdings' open rows).
-const remembered: { search: string; account: string; sort: SortKey; dir: "asc" | "desc" } = {
+const remembered: {
+  search: string;
+  account: string;
+  /** Months the list covers: 1 = the selected month, 0 = all time. */
+  span: Span;
+  /** The month `span` was chosen in; another month starts at 1 again. */
+  spanFor: string;
+  sort: SortKey;
+  dir: "asc" | "desc";
+} = {
   search: "",
   account: "",
+  span: 1,
+  spanFor: "",
   sort: "date",
   dir: "desc",
 };
+
+/** How far back the transaction list reaches, ending with the selected month. */
+type Span = 1 | 3 | 6 | 12 | 0;
+const SPANS: { span: Span; label: string }[] = [
+  { span: 3, label: "Last 3 months" },
+  { span: 6, label: "Last 6 months" },
+  { span: 12, label: "Last 12 months" },
+  { span: 0, label: "All time" },
+];
+
+/** `since`/`until` (inclusive) for `span` calendar months ending with
+ *  `period` (`YYYY-MM`). */
+function spanWindow(period: string, span: number): { since: string; until: string } {
+  const [y, m] = period.split("-").map(Number);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const start = new Date(y, m - span, 1);
+  const end = new Date(y, m, 0);
+  const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return { since: day(start), until: day(end) };
+}
 
 function TxnTable({
   period,
@@ -1077,7 +1108,17 @@ function TxnTable({
   notify: (msg: ToastMsg) => void;
   onFiguresChanged: () => Promise<void>;
 }) {
-  const periodLabel = range?.label ?? monthName;
+  // A recurring pick's window wins over the chosen span.
+  const [span, setSpanState] = useState<Span>(
+    remembered.spanFor === period ? remembered.span : 1,
+  );
+  const setSpan = (v: Span) => {
+    remembered.spanFor = period;
+    setSpanState((remembered.span = v));
+  };
+  const spanLabel = SPANS.find((s) => s.span === span)?.label.toLowerCase();
+  const periodLabel =
+    range?.label ?? (span === 1 ? monthName : span === 0 ? "all time" : `the ${spanLabel}`);
   // Search, account and sort survive a trip to another screen (this
   // component unmounts); a page reload starts fresh.
   const [search, setSearchState] = useState(remembered.search);
@@ -1133,7 +1174,7 @@ function TxnTable({
 
   useEffect(() => {
     setOffset(0);
-  }, [debounced, account, sort, dir, pick]);
+  }, [debounced, account, span, sort, dir, pick]);
 
   // Card payment (whole group) is shown by side: each side is its own core
   // query, so its subtotal covers every row, not just one page.
@@ -1141,7 +1182,13 @@ function TxnTable({
 
   const base = useMemo(
     () => ({
-      ...(range ? { since: range.since, until: range.until } : { period }),
+      ...(range
+        ? { since: range.since, until: range.until }
+        : span === 1
+          ? { period }
+          : span === 0
+            ? {}
+            : spanWindow(period, span)),
       // Moved rows are shown, never hidden (GLOSSARY).
       includeNonSpending: true,
       q: debounced || undefined,
@@ -1154,7 +1201,7 @@ function TxnTable({
       sort,
       dir,
     }),
-    [period, range?.since, range?.until, debounced, account, pick, sort, dir],
+    [period, range?.since, range?.until, span, debounced, account, pick, sort, dir],
   );
 
   const seq = useRef(0);
@@ -1564,6 +1611,24 @@ function TxnTable({
             ))}
           </select>
         </label>
+        <label className="fl-field">
+          <span className="fl-sr">Range</span>
+          <select
+            className="fl-input"
+            value={range ? "" : span}
+            disabled={!!range}
+            title={range ? `Showing the recurring window, ${range.label}` : undefined}
+            onChange={(e) => setSpan(Number(e.target.value) as Span)}
+          >
+            {range && <option value="">{range.label}</option>}
+            <option value={1}>{monthName}</option>
+            {SPANS.map((s) => (
+              <option key={s.span} value={s.span}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {what && (
@@ -1596,13 +1661,18 @@ function TxnTable({
             {what
               ? `Nothing in ${what} for ${periodLabel}${narrowed ? " with this search or account" : ""}.`
               : narrowed
-                ? "No transactions match this search or account."
+                ? `No transactions in ${periodLabel} match this search or account.`
                 : `No transactions in ${periodLabel}.`}
           </p>
           <div className="fl-state-actions">
             {narrowed && (
               <button className="lg-pill" onClick={clearNarrowing}>
                 Clear search and account
+              </button>
+            )}
+            {narrowed && !range && span !== 0 && (
+              <button className="lg-pill" onClick={() => setSpan(0)}>
+                Search all time
               </button>
             )}
             {what && (

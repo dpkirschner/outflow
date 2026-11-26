@@ -104,7 +104,7 @@ All optional; a missing filter set means **everything** (pending included).
 
 | Param | Type | Meaning |
 |---|---|---|
-| `period` / `since` / `until` | see **Dates** above | window on `effective_date()` |
+| `period` / `since` / `until` | see **Dates** above | window on `effective_date()`; leave all three out for all time (Flow's "All time" range) |
 | `pending` | bool (default `true`) | include pending rows |
 | `transfers` | bool (default `false`) | include Moved (non-Spending) rows |
 | `q` | string | case-insensitive text over payee/description/category/normalized merchant |

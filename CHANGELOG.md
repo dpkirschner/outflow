@@ -5,6 +5,12 @@ from 0 each month). Each section is drafted from commit subjects by
 git-cliff (`cliff.toml`) through `scripts/release.py`; big releases open
 with a short summary. See `docs/RELEASING.md`.
 
+## v2026.11.10 (2026-11-28)
+
+### Features
+
+- cli: `outflow dump` writes a stable plaintext SQL dump to stdout for `restic backup --stdin-from-command`, so a nightly backup uploads only what changed instead of a freshly encrypted copy; `outflow restore-dump --to PATH` loads one into a new, keyed DB and checks its row counts (ho-fxz) ([bb98f8f](https://github.com/dpkirschner/outflow/commit/bb98f8f))
+
 ## v2026.11.9 (2026-11-26)
 
 ### Features

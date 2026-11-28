@@ -61,6 +61,7 @@ Subcommands (`outflow <cmd> --help` is the authoritative list of flags):
 | `find [--file F --expiring-days N] [--dismiss KEY \| --restore KEY \| --review MERCHANT \| --unreview MERCHANT]` | Find money: every Finding ranked by $/yr over the 12 months ending with the period's last month (default this month), then the dismissed and reviewed ones (card offers, card choice from the files' `[earn]` tables, steady subscriptions to review and price rises); also validates the offers files. `--dismiss`/`--restore` set or clear the Dismissed mark by the key printed under each Finding; `--review`/`--unreview` set or clear the Reviewed mark by the merchant printed under a subscription or price rise |
 | `status [--limit N]` | what needs you (connections, matches to review, last sync), then sync runs |
 | `backup --to PATH` | a verified snapshot of the DB, encrypted with the same key, safe while the server runs; local only (see DEPLOYMENT §8) |
+| `dump` / `restore-dump --to PATH` | a plaintext SQL dump to stdout, for streaming into `restic backup --stdin-from-command`; `restore-dump` loads one from stdin into a new DB (keyed when a DB key is set) and checks its row counts; local only (see DEPLOYMENT §8) |
 
 Dates: every date-filtered command (`report`, `recurring`, `change`,
 `balances --history`, `holdings`, `activity`, `txns`) takes `--period P`

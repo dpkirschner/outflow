@@ -199,6 +199,16 @@ pub(crate) enum Cmd {
         #[arg(long)]
         to: String,
     },
+    /// Plaintext SQL dump of the DB to stdout, for `restic backup
+    /// --stdin-from-command`. A summary line goes to stderr. Local only.
+    Dump,
+    /// Load a `dump` from stdin into a new DB at --to (encrypted when a DB
+    /// key is set) and verify its row counts. Local only.
+    RestoreDump {
+        /// The new DB (must not exist).
+        #[arg(long)]
+        to: String,
+    },
     /// Ingest a Plaid fixture file offline (`--from-file`); live syncs run on
     /// the server (use `--server URL pull`).
     Pull {
@@ -615,6 +625,45 @@ fn cmd_backup(db: &str, to: &str, json: bool) -> CliResult {
     }
     println!(
         "backed up {db} → {}: {:.1} MB, {}, schema v{}, {} tables, {} rows, integrity ok",
+        r.path,
+        r.bytes as f64 / 1_048_576.0,
+        if r.encrypted {
+            "encrypted"
+        } else {
+            "plaintext"
+        },
+        r.schema_version,
+        r.tables.len(),
+        r.total_rows()
+    );
+    Ok(())
+}
+
+/// `dump` also opens the DB without migrating (see `core::dump`).
+fn cmd_dump(db: &str) -> CliResult {
+    let key = db_key()?;
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, stdout.lock());
+    let s = outflow_core::dump::dump_db(db, key.as_deref(), &mut out)?;
+    eprintln!(
+        "dumped {db}: schema v{}, {} tables, {} rows",
+        s.schema_version,
+        s.tables.len(),
+        s.total_rows()
+    );
+    Ok(())
+}
+
+fn cmd_restore_dump(to: &str, json: bool) -> CliResult {
+    let key = db_key()?;
+    let stdin = std::io::stdin();
+    let mut input = std::io::BufReader::with_capacity(1 << 20, stdin.lock());
+    let r = outflow_core::dump::restore_dump(&mut input, to, key.as_deref())?;
+    if json {
+        return json_out(&r);
+    }
+    println!(
+        "restored → {}: {:.1} MB, {}, schema v{}, {} tables, {} rows, integrity ok",
         r.path,
         r.bytes as f64 / 1_048_576.0,
         if r.encrypted {
@@ -2095,9 +2144,17 @@ fn run(cli: Cli) -> CliResult {
     if let Cmd::Backup { to } = &cli.cmd {
         return cmd_backup(&cli.db, to, cli.json);
     }
+    if let Cmd::Dump = &cli.cmd {
+        return cmd_dump(&cli.db);
+    }
+    if let Cmd::RestoreDump { to } = &cli.cmd {
+        return cmd_restore_dump(to, cli.json);
+    }
     let store = open_store(&cli.db)?;
     match cli.cmd {
-        Cmd::Backup { .. } => unreachable!("handled above"),
+        Cmd::Backup { .. } | Cmd::Dump | Cmd::RestoreDump { .. } => {
+            unreachable!("handled above")
+        }
         Cmd::Pull { from_file } => cmd_pull(&store, from_file, cli.json),
         Cmd::Categorize { llm } => cmd_categorize(&store, llm, cli.json),
         Cmd::Report {

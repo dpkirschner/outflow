@@ -5,6 +5,7 @@ pub mod build;
 pub mod categorize;
 pub mod chart;
 pub mod checkin;
+pub mod dump;
 pub mod earn;
 pub mod find;
 pub mod llm;

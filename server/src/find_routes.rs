@@ -201,7 +201,7 @@ mod tests {
     use crate::state::Config;
     use axum::body::{to_bytes, Body};
     use axum::http::{Request, StatusCode};
-    use chrono::{Datelike, TimeZone};
+    use chrono::TimeZone;
     use outflow_core::{Account, AccountKind, Money, Store, Transaction, TxnFlag};
     use std::sync::{Arc, Mutex};
     use tower::ServiceExt;
@@ -248,12 +248,12 @@ mod tests {
                 source: "plaid".into(),
             }])
             .unwrap();
-        // A steady monthly subscription: 4 charges, a month apart, ending
-        // last month so none is late.
-        let this_month = today_local().with_day(1).unwrap();
+        // A steady monthly subscription: 4 charges, a month apart, the last
+        // one a month before today, so none is late whatever today is.
+        let today = today_local();
         let subs: Vec<Transaction> = (1..=4u32)
             .map(|i| {
-                let day = (this_month - chrono::Months::new(i)).with_day(10).unwrap();
+                let day = today - chrono::Months::new(i);
                 Transaction {
                     id: format!("s{i}"),
                     account_id: "visa".into(),

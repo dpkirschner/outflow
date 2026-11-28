@@ -366,6 +366,31 @@ verified backup. It never migrates the live DB, so a newer CLI is safe to run
 against an older server. `--json` gives the per-table counts. The CLI must be
 built with `--features encryption` for an encrypted DB.
 
+For an off-machine backup that runs every night, stream a dump instead:
+
+```
+outflow --db "$DB" dump | restic backup --stdin --stdin-filename outflow.sql
+```
+
+Each `backup` copy is re-encrypted with fresh IVs, so two copies of almost the
+same data share no bytes and a deduplicating tool uploads the whole file every
+time. `dump` writes stable plaintext SQL (fixed table order, rows in key
+order) to stdout, so restic, which encrypts on this side, uploads only the
+chunks that changed. The plaintext lives only in the pipe. It reads one
+consistent snapshot without migrating, and a summary line goes to stderr. The
+last line holds the schema version and per-table row counts.
+
+To restore, pipe it back into a new file:
+
+```
+restic dump latest /outflow.sql | outflow restore-dump --to "$NEW_DB"
+```
+
+`restore-dump` encrypts with the DB key when one is set, refuses a cut-off
+dump or an existing `--to`, and checks integrity, schema version, and row
+counts before the file appears under its name. The stock `sqlite3` shell
+loads the same file.
+
 Only one of those is unrecoverable: **the DB key**. Re-linking banks re-mints
 Plaid tokens and the API tokens are one `openssl rand` away, but a lost
 `OUTFLOW_DB_KEY[_FILE]` orphans the encrypted archive permanently, and Plaid

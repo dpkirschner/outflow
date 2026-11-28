@@ -121,7 +121,9 @@ pub fn dispatch(remote: &Remote, cmd: &Cmd) -> Result<String, Fail> {
         return remote.get(&path);
     }
     match cmd {
-        Cmd::Backup { .. } => Err(usage("backup reads the DB file directly; drop --server")),
+        Cmd::Backup { .. } | Cmd::Dump | Cmd::RestoreDump { .. } => Err(usage(
+            "backup, dump and restore-dump work on the DB file directly; drop --server",
+        )),
         Cmd::Pull { from_file } => {
             if from_file.is_some() {
                 return Err(usage(

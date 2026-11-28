@@ -20,12 +20,12 @@
 //!    holds a verified backup.
 
 use rusqlite::{backup::Backup, Connection, OpenFlags};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs::OpenOptions;
 use std::path::Path;
 
 /// One table's row count in the backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableCount {
     pub table: String,
     pub rows: i64,
@@ -54,12 +54,7 @@ impl BackupReport {
 /// Snapshot `src` into a new file at `to`, verified. `key` is the SQLCipher
 /// key for both (None = plaintext). Refuses to overwrite `to`.
 pub fn backup_db(src: &str, to: &str, key: Option<&str>) -> Result<BackupReport, String> {
-    #[cfg(not(feature = "encryption"))]
-    if key.is_some() {
-        return Err("a DB key is set but this build has no encryption; \
-                    rebuild with --features encryption"
-            .into());
-    }
+    check_key_support(key)?;
     if !Path::new(src).is_file() {
         return Err(format!("{src}: no such database"));
     }
@@ -81,7 +76,19 @@ pub fn backup_db(src: &str, to: &str, key: Option<&str>) -> Result<BackupReport,
 
 /// Create an empty file with mode 0600, failing if it exists. SQLite treats
 /// an empty file as a new DB and keeps its permissions.
-fn create_private(path: &str) -> Result<(), String> {
+/// A key needs the SQLCipher build.
+pub(crate) fn check_key_support(key: Option<&str>) -> Result<(), String> {
+    #[cfg(not(feature = "encryption"))]
+    if key.is_some() {
+        return Err("a DB key is set but this build has no encryption; \
+                    rebuild with --features encryption"
+            .into());
+    }
+    let _ = key;
+    Ok(())
+}
+
+pub(crate) fn create_private(path: &str) -> Result<(), String> {
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -94,13 +101,17 @@ fn create_private(path: &str) -> Result<(), String> {
         .map_err(|e| format!("create {path}: {e}"))
 }
 
-fn remove_with_sidecars(path: &str) {
+pub(crate) fn remove_with_sidecars(path: &str) {
     for suffix in ["", "-journal", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{path}{suffix}"));
     }
 }
 
-fn open_existing(path: &str, key: Option<&str>, flags: OpenFlags) -> Result<Connection, String> {
+pub(crate) fn open_existing(
+    path: &str,
+    key: Option<&str>,
+    flags: OpenFlags,
+) -> Result<Connection, String> {
     let conn = Connection::open_with_flags(path, flags).map_err(|e| format!("open {path}: {e}"))?;
     if let Some(k) = key {
         conn.pragma_update(None, "key", k)
@@ -116,11 +127,11 @@ fn open_existing(path: &str, key: Option<&str>, flags: OpenFlags) -> Result<Conn
     Ok(conn)
 }
 
-fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("PRAGMA user_version", [], |r| r.get(0))
 }
 
-fn table_counts(conn: &Connection) -> rusqlite::Result<Vec<TableCount>> {
+pub(crate) fn table_counts(conn: &Connection) -> rusqlite::Result<Vec<TableCount>> {
     let names: Vec<String> = conn
         .prepare(
             "SELECT name FROM sqlite_master \
@@ -208,21 +219,21 @@ fn copy_and_verify(src: &str, dst: &str, key: Option<&str>) -> Result<BackupRepo
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::{default_source, Transaction, TxnFlag};
     use crate::{Money, Store};
 
-    pub(super) struct TempDir(std::path::PathBuf);
+    pub(crate) struct TempDir(std::path::PathBuf);
     impl TempDir {
-        pub(super) fn new(tag: &str) -> Self {
+        pub(crate) fn new(tag: &str) -> Self {
             let mut p = std::env::temp_dir();
             p.push(format!("outflow-backup-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&p);
             std::fs::create_dir_all(&p).unwrap();
             TempDir(p)
         }
-        pub(super) fn path(&self, name: &str) -> String {
+        pub(crate) fn path(&self, name: &str) -> String {
             self.0.join(name).to_string_lossy().into_owned()
         }
     }
@@ -232,7 +243,7 @@ mod tests {
         }
     }
 
-    pub(super) fn txn(id: &str) -> Transaction {
+    pub(crate) fn txn(id: &str) -> Transaction {
         Transaction {
             id: id.into(),
             account_id: "acct".into(),

@@ -99,6 +99,27 @@ export function Embed() {
   );
 }
 
+/** Debt metrics: the API keeps balances signed (owed is negative). */
+const OWED = new Set(["credit", "loans"]);
+
+/**
+ * Credit and loans drawn as what's owed, positive, so paying down reads as
+ * the line falling. Only the drawing flips; the API stays signed.
+ */
+function asOwed(view: ChartView): ChartView {
+  if (!OWED.has(view.metric)) return view;
+  const neg = (c: number | null) => (c === null ? null : -c);
+  return {
+    ...view,
+    points: view.points.map((p) => ({ ...p, cents: -p.cents })),
+    headline: {
+      ...view.headline,
+      cents: neg(view.headline.cents),
+      change_cents: neg(view.headline.change_cents),
+    },
+  };
+}
+
 /** The big figure: a dash when there is no data, never a made-up $0. */
 function figure(view: ChartView): string {
   const c = view.headline.cents;
@@ -106,7 +127,9 @@ function figure(view: ChartView): string {
   return view.step === "day" ? unsignedCents(c, true) : formatCents(Math.abs(c));
 }
 
-function Loaded({ view }: { view: ChartView }) {
+function Loaded({ view: raw }: { view: ChartView }) {
+  const view = asOwed(raw);
+  const owed = view !== raw;
   const { headline } = view;
   return (
     <>
@@ -115,7 +138,10 @@ function Loaded({ view }: { view: ChartView }) {
           {view.title}
           <span className="em-range"> · {view.range_label}</span>
         </h1>
-        <p className="em-figure">{figure(view)}</p>
+        <p className="em-figure">
+          {figure(view)}
+          {owed && headline.cents !== null && <span className="em-unit"> owed</span>}
+        </p>
         <p className="em-sub">
           {headline.label}
           {headline.change_cents !== null && (
@@ -133,6 +159,11 @@ function Loaded({ view }: { view: ChartView }) {
         <Plot view={view} />
       )}
       {view.partial_key && <p className="em-note">* {monthOf(view.partial_key)} so far</p>}
+      {view.step === "category" && view.points.some((p) => p.usual_cents !== null) && (
+        <p className="em-note">
+          <span className="em-usual-key" aria-hidden="true" /> usual
+        </p>
+      )}
       <ChartTable view={view} />
     </>
   );
@@ -201,7 +232,13 @@ function Plot({ view }: { view: ChartView }) {
     <div className="em-plot" ref={ref}>
       {w > 0 && h > 0 && (
         <svg width={w} height={h} role="img" aria-label={`${view.title}, ${view.range_label}`}>
-          {view.step === "month" ? <Bars view={view} w={w} h={h} /> : <Line view={view} w={w} h={h} />}
+          {view.step === "month" ? (
+            <Bars view={view} w={w} h={h} />
+          ) : view.step === "category" ? (
+            <Rows view={view} w={w} h={h} />
+          ) : (
+            <Line view={view} w={w} h={h} />
+          )}
         </svg>
       )}
     </div>
@@ -370,6 +407,90 @@ function Line({ view, w, h }: { view: ChartView; w: number; h: number }) {
   );
 }
 
+// The breakdown's rows: at least this tall (px) so a label reads across a
+// desk, at most the second so a short list doesn't sprawl.
+const ROW_MIN = 44;
+const ROW_MAX = 72;
+// Room for the amount at the right end of each row.
+const VALUE_W = 120;
+
+/**
+ * One period's Out per category: a row each, largest first, the bar's length
+ * the amount and a tick at the category's usual. Rows that don't fit fold
+ * into one "N more" row. When any category is far from its usual, those
+ * bars are in full ink and the rest grey, like a highlight.
+ */
+function Rows({ view, w, h }: { view: ChartView; w: number; h: number }) {
+  const fit = Math.max(1, Math.floor(h / ROW_MIN));
+  let rows = view.points;
+  if (rows.length > fit) {
+    const rest = rows.slice(fit - 1);
+    rows = [
+      ...rows.slice(0, fit - 1),
+      {
+        key: `${rest.length} more`,
+        cents: rest.reduce((a, p) => a + p.cents, 0),
+        highlighted: false,
+        usual_cents: null,
+        change: null,
+      },
+    ];
+  }
+  const rowH = Math.min(ROW_MAX, h / rows.length);
+  const labelW = Math.min(w * 0.38, 280);
+  const x0 = labelW + 16;
+  const barMax = Math.max(1, w - x0 - VALUE_W - 12);
+  const hi = Math.max(1, ...rows.map((p) => Math.max(p.cents, p.usual_cents ?? 0)));
+  const x = (c: number) => x0 + (Math.max(0, c) / hi) * barMax;
+  const anyFar = rows.some((p) => p.change !== null);
+  // About 10px a character at the tick size: cut long names with an ellipsis.
+  const maxChars = Math.max(4, Math.floor(labelW / 10));
+  const cut = (s: string) => (s.length > maxChars ? `${s.slice(0, maxChars - 1)}\u2026` : s);
+
+  return (
+    <g>
+      {rows.map((p, i) => {
+        const mid = i * rowH + rowH / 2;
+        const barH = Math.min(28, rowH * 0.55);
+        const len = x(p.cents) - x0;
+        const lit = anyFar && p.change !== null;
+        const cls = ["em-bar", anyFar ? (lit ? "lit" : "dim") : ""].join(" ");
+        return (
+          <g key={p.key}>
+            <text className={`em-tick${lit ? " lit" : ""}`} x={labelW} y={mid} dy="0.35em" textAnchor="end">
+              {cut(p.key)}
+            </text>
+            {len > 0 && (
+              <path className={cls} d={sideBar(x0, mid - barH / 2, len, barH, Math.min(4, barH / 2))} />
+            )}
+            {p.usual_cents !== null &&
+              ["em-usual-halo", "em-usual"].map((c) => (
+                <line
+                  key={c}
+                  className={c}
+                  x1={x(p.usual_cents ?? 0)}
+                  x2={x(p.usual_cents ?? 0)}
+                  y1={mid - barH / 2 - 6}
+                  y2={mid + barH / 2 + 6}
+                />
+              ))}
+            <text className={`em-tick${lit ? " lit" : ""}`} x={w} y={mid} dy="0.35em" textAnchor="end">
+              {tickLabel(Math.round(p.cents / 100) * 100)}
+              {p.change === "up" ? " \u2191" : p.change === "down" ? " \u2193" : ""}
+            </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** A horizontal bar with its right end rounded. */
+function sideBar(x: number, y: number, bw: number, bh: number, r: number): string {
+  const rr = Math.min(r, bw);
+  return `M${x},${y} H${x + bw - rr} Q${x + bw},${y} ${x + bw},${y + rr} V${y + bh - rr} Q${x + bw},${y + bh} ${x + bw - rr},${y + bh} H${x} Z`;
+}
+
 // Half a date label's width, about: closer to the plot's edge than this,
 // a label is anchored at its end instead of centred so it stays inside.
 const LABEL_HALF = 36;
@@ -416,8 +537,9 @@ function ChartTable({ view }: { view: ChartView }) {
       </caption>
       <thead>
         <tr>
-          <th scope="col">{view.step === "month" ? "Month" : "Day"}</th>
+          <th scope="col">{view.step === "month" ? "Month" : view.step === "day" ? "Day" : "Category"}</th>
           <th scope="col">Amount</th>
+          {view.step === "category" && <th scope="col">Usual</th>}
         </tr>
       </thead>
       <tbody>
@@ -427,8 +549,12 @@ function ChartTable({ view }: { view: ChartView }) {
               {p.key}
               {p.highlighted ? " (highlighted)" : ""}
               {p.key === view.partial_key ? " (so far)" : ""}
+              {p.change ? ` (${p.change === "up" ? "far above" : "far below"} usual)` : ""}
             </th>
             <td>{formatCents(p.cents)}</td>
+            {view.step === "category" && (
+              <td>{p.usual_cents === null ? "none yet" : formatCents(p.usual_cents)}</td>
+            )}
           </tr>
         ))}
       </tbody>

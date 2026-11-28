@@ -3710,6 +3710,33 @@ button.fl-lane-figure {
 .em-band {
   fill: var(--em-band);
 }
+/* The breakdown's usual: a tick across the row in text ink, on a halo of
+   the background so it still reads over a full-ink bar. */
+.em-usual-halo {
+  stroke: var(--em-bg);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.em-usual {
+  stroke: var(--em-text);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.em-usual-key {
+  display: inline-block;
+  width: 3px;
+  height: 1em;
+  vertical-align: -0.15em;
+  border-radius: 2px;
+  background: var(--em-text);
+}
+/* "owed" after a debt figure: the word, not the number, carries it. */
+.em-unit {
+  font-size: 0.4em;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--em-dim);
+}
 .em-dot {
   fill: var(--em-mark-lit);
   stroke: var(--em-bg);

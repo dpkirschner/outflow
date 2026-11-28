@@ -476,12 +476,13 @@ export type FlowMonth = {
 /**
  * What the chart plots.
  */
-export type ChartMetric = "spending" | "category" | "net_worth" | "cash" | "invested";
+export type ChartMetric = "spending" | "in" | "category" | "categories" | "net_worth" | "cash" | "invested" | "credit" | "loans";
 
 /**
- * One point per month (bars) or per day (a line).
+ * One point per month (bars), per day (a line), or per category (one
+ * period's breakdown, largest first).
  */
-export type ChartStep = "month" | "day";
+export type ChartStep = "month" | "day" | "category";
 
 /**
  * One bar (`YYYY-MM`) or one day on the line (`YYYY-MM-DD`).
@@ -493,6 +494,16 @@ export type ChartPoint = {
    */
   cents: number,
   highlighted: boolean,
+  /**
+   * Categories only: the category's usual (median of the earlier
+   * periods, as `/checkin/categories`), `null` without enough history.
+   */
+  usual_cents: number | null,
+  /**
+   * Categories only: set when the category is far from its usual in a
+   * finished period (the check-in's Category change rule).
+   */
+  change: CategoryChange | null,
 };
 
 /**
@@ -527,7 +538,8 @@ export type ChartView = {
   metric: ChartMetric,
   step: ChartStep,
   /**
-   * "Spending", the category's name, "Net worth", "Cash", "Invested".
+   * "Spending", "Money in", the category's name, "Spending by category",
+   * "Net worth", "Cash", "Invested", "Credit cards", "Loans".
    */
   title: string,
   /**

@@ -165,6 +165,8 @@ fn chart_view() -> outflow_core::ChartView {
         key: key.into(),
         cents,
         highlighted,
+        usual_cents: None,
+        change: None,
     };
     ChartView {
         metric: ChartMetric::Spending,

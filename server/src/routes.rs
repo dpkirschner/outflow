@@ -2359,5 +2359,15 @@ mod tests {
         assert_eq!(body["title"], "Spending");
         assert_eq!(body["step"], "month");
         assert!(body["points"].as_array().is_some_and(|p| !p.is_empty()));
+        let (st, body) = get_json(app(), "/chart?metric=categories&range=3m").await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(
+            body["error"].as_str().unwrap().starts_with("range:"),
+            "{body}"
+        );
+        let (st, body) = get_json(app(), "/chart?metric=categories&period=2024-07").await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["step"], "category");
+        assert!(body["points"][0].get("usual_cents").is_some(), "{body}");
     }
 }

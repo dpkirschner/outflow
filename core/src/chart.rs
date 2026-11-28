@@ -7,14 +7,20 @@
 //! parameter, never a guess. agent-avatar validates against the same list
 //! before it builds the URL.
 //!
-//! - `metric` (required): `spending` (Flow's Out per month), `category`
-//!   (Out in one category per month, needs `category=`), `net_worth`,
-//!   `cash`, `invested` (balances per day, as `/balances/history`).
+//! - `metric` (required): `spending` (Flow's Out per month), `in` (Flow's
+//!   In per month), `category` (Out in one category per month, needs
+//!   `category=`), `net_worth`, `cash`, `invested`, `credit`, `loans`
+//!   (balances per day, as `/balances/history`), or `categories` (Out per
+//!   category for one `period`, each against its usual, as
+//!   `/checkin/categories`).
 //! - `range`: `3m` `6m` `12m` (default) `ytd` `all`; or `from` / `to` as
 //!   `YYYY-MM` or `YYYY-MM-DD` (a month `from` starts on its 1st, a month
 //!   `to` ends on its last day; `to` past today is today). Not both.
 //! - `highlight`: a month `2026-10`, a day `2026-10-03`, or `A..B` with
 //!   either spelling at each end. It must overlap the range.
+//! - `period`: only with `metric=categories`, which takes no range or
+//!   highlight: any `period=` spelling (`2026-10`, `2026-Q3`, `last-month`),
+//!   default this month.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -23,8 +29,9 @@ use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::Serialize;
 
 use crate::balances::{history, DayTotals};
+use crate::checkin::{categories_vs_usual, CategoryChange};
 use crate::model::AccountKind;
-use crate::period::Period;
+use crate::period::{Period, PeriodKind};
 use crate::query::{flow_lanes, pick_series, Lane, TxnFilter, TxnQuery};
 use crate::store::Store;
 
@@ -34,41 +41,55 @@ use crate::store::Store;
 #[serde(rename_all = "snake_case")]
 pub enum ChartMetric {
     Spending,
+    In,
     Category,
+    Categories,
     NetWorth,
     Cash,
     Invested,
+    Credit,
+    Loans,
 }
 
 impl ChartMetric {
-    const NAMES: &'static str = "spending, category, net_worth, cash, invested";
+    const NAMES: &'static str =
+        "spending, in, category, categories, net_worth, cash, invested, credit, loans";
 
     fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "spending" => Self::Spending,
+            "in" => Self::In,
             "category" => Self::Category,
+            "categories" => Self::Categories,
             "net_worth" => Self::NetWorth,
             "cash" => Self::Cash,
             "invested" => Self::Invested,
+            "credit" => Self::Credit,
+            "loans" => Self::Loans,
             _ => return None,
         })
     }
 
     fn step(self) -> ChartStep {
         match self {
-            Self::Spending | Self::Category => ChartStep::Month,
-            Self::NetWorth | Self::Cash | Self::Invested => ChartStep::Day,
+            Self::Spending | Self::In | Self::Category => ChartStep::Month,
+            Self::Categories => ChartStep::Category,
+            Self::NetWorth | Self::Cash | Self::Invested | Self::Credit | Self::Loans => {
+                ChartStep::Day
+            }
         }
     }
 }
 
-/// One point per month (bars) or per day (a line).
+/// One point per month (bars), per day (a line), or per category (one
+/// period's breakdown, largest first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ChartStep {
     Month,
     Day,
+    Category,
 }
 
 /// A parameter the chart can't use, and why.
@@ -147,13 +168,23 @@ pub struct ChartRequest {
     pub until: NaiveDate,
     pub range_label: String,
     highlight: Option<Span>,
+    /// `metric=categories` only: the one period it breaks down.
+    period: Option<Period>,
 }
 
 /// Categories that never land in Flow's Out lane, so a spending chart of
 /// them would only ever show $0.
 const NOT_SPENDING: [&str; 2] = ["Income", "Transfers"];
 
-const PARAMS: [&str; 6] = ["metric", "category", "range", "from", "to", "highlight"];
+const PARAMS: [&str; 7] = [
+    "metric",
+    "category",
+    "range",
+    "from",
+    "to",
+    "highlight",
+    "period",
+];
 
 /// Checks the query pairs against the allow-list. `today` anchors the
 /// presets and caps `to`.
@@ -197,6 +228,13 @@ pub fn parse_params(
         (_, Some(_)) => return Err(ParamError::new("category", "only with metric=category")),
         (_, None) => None,
     };
+
+    if metric == ChartMetric::Categories {
+        return categories_params(&got, today);
+    }
+    if got.contains_key("period") {
+        return Err(ParamError::new("period", "only with metric=categories"));
+    }
 
     let this_month = first_of_month(today);
     let preset = |months: u32, label: &str| {
@@ -270,7 +308,51 @@ pub fn parse_params(
         until,
         range_label,
         highlight,
+        period: None,
     })
+}
+
+/// `metric=categories`: one `period` (default this month), no range or
+/// highlight.
+fn categories_params(
+    got: &HashMap<&str, &str>,
+    today: NaiveDate,
+) -> Result<ChartRequest, ParamError> {
+    for p in ["range", "from", "to", "highlight"] {
+        if got.contains_key(p) {
+            return Err(ParamError::new(
+                p,
+                "not with metric=categories (it shows one period)",
+            ));
+        }
+    }
+    let period = match got.get("period") {
+        None | Some(&"") => Period::current(PeriodKind::Month, today),
+        Some(s) => Period::parse(s, today).map_err(|e| ParamError::new("period", e.to_string()))?,
+    };
+    if period.start > today {
+        return Err(ParamError::new("period", "starts after today"));
+    }
+    Ok(ChartRequest {
+        metric: ChartMetric::Categories,
+        category: None,
+        since: Some(period.start),
+        until: period.last_day().min(today),
+        range_label: period_label(&period),
+        highlight: None,
+        period: Some(period),
+    })
+}
+
+/// "Nov 2026", "Q4 2026", "2026", "Week of Nov 23, 2026".
+fn period_label(p: &Period) -> String {
+    match p.kind {
+        PeriodKind::Month => p.start.format("%b %Y").to_string(),
+        PeriodKind::Quarter => format!("Q{} {}", (p.start.month() - 1) / 3 + 1, p.start.year()),
+        PeriodKind::Year => p.start.year().to_string(),
+        PeriodKind::Week => format!("Week of {}", day_label(p.start)),
+        PeriodKind::Custom => format!("{} – {}", day_label(p.start), day_label(p.last_day())),
+    }
 }
 
 /// `YYYY-MM` or `YYYY-MM-DD`. A month is its first day, or with `end` its
@@ -313,6 +395,13 @@ pub struct ChartPoint {
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub cents: i64,
     pub highlighted: bool,
+    /// Categories only: the category's usual (median of the earlier
+    /// periods, as `/checkin/categories`), `null` without enough history.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub usual_cents: Option<i64>,
+    /// Categories only: set when the category is far from its usual in a
+    /// finished period (the check-in's Category change rule).
+    pub change: Option<CategoryChange>,
 }
 
 /// The one big figure.
@@ -340,7 +429,8 @@ pub struct ChartHeadline {
 pub struct ChartView {
     pub metric: ChartMetric,
     pub step: ChartStep,
-    /// "Spending", the category's name, "Net worth", "Cash", "Invested".
+    /// "Spending", "Money in", the category's name, "Spending by category",
+    /// "Net worth", "Cash", "Invested", "Credit cards", "Loans".
     pub title: String,
     /// "Last 6 months", "Year to date", "Mar 2026 – Oct 2026", …
     pub range_label: String,
@@ -359,6 +449,7 @@ pub fn chart(store: &Store, req: &ChartRequest, today: NaiveDate) -> Result<Char
     match req.metric.step() {
         ChartStep::Month => monthly(store, req, today),
         ChartStep::Day => daily(store, req),
+        ChartStep::Category => breakdown(store, req, today),
     }
 }
 
@@ -405,6 +496,13 @@ fn monthly(store: &Store, req: &ChartRequest, today: NaiveDate) -> Result<ChartV
                 .collect();
             (name, by)
         }
+        ChartMetric::In => {
+            let by = flow_lanes(store, &f)?
+                .into_iter()
+                .map(|m| ((m.year, m.month), m.in_cents))
+                .collect();
+            ("Money in".into(), by)
+        }
         _ => {
             let by = flow_lanes(store, &f)?
                 .into_iter()
@@ -436,6 +534,8 @@ fn monthly(store: &Store, req: &ChartRequest, today: NaiveDate) -> Result<ChartV
                 .copied()
                 .unwrap_or(0),
             highlighted: hl.is_some_and(|(a, b)| a <= month && month <= b),
+            usual_cents: None,
+            change: None,
         });
         month = month + Months::new(1);
     }
@@ -473,6 +573,7 @@ fn monthly(store: &Store, req: &ChartRequest, today: NaiveDate) -> Result<ChartV
                     Some(done.iter().sum::<i64>() / done.len() as i64),
                 ),
                 (true, Some(p)) => ("So far this month", Some(p.cents)),
+                (true, None) if req.metric == ChartMetric::In => ("Nothing in yet", None),
                 (true, None) => ("No spending yet", None),
             };
             ChartHeadline {
@@ -507,6 +608,8 @@ fn daily(store: &Store, req: &ChartRequest) -> Result<ChartView, ChartError> {
     let (title, pick): (&str, fn(&DayTotals) -> i64) = match req.metric {
         ChartMetric::Cash => ("Cash", |d| d.cash.cents()),
         ChartMetric::Invested => ("Invested", |d| d.invested.cents()),
+        ChartMetric::Credit => ("Credit cards", |d| d.credit.cents()),
+        ChartMetric::Loans => ("Loans", |d| d.loans.cents()),
         _ => ("Net worth", |d| d.net_worth.cents()),
     };
     let fmt = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
@@ -520,6 +623,8 @@ fn daily(store: &Store, req: &ChartRequest) -> Result<ChartView, ChartError> {
             key: d.day.clone(),
             cents: pick(d),
             highlighted: hl.as_ref().is_some_and(|(a, b)| a <= &d.day && &d.day <= b),
+            usual_cents: None,
+            change: None,
         })
         .collect();
 
@@ -579,6 +684,49 @@ fn daily(store: &Store, req: &ChartRequest) -> Result<ChartView, ChartError> {
         headline,
     })
 }
+
+/// Out per category for the one period, largest first, each with its usual.
+fn breakdown(store: &Store, req: &ChartRequest, today: NaiveDate) -> Result<ChartView, ChartError> {
+    let period = req.period.expect("parse_params sets period for categories");
+    let cv = categories_vs_usual(store, period, today)?;
+    let points: Vec<ChartPoint> = cv
+        .items
+        .into_iter()
+        .map(|c| ChartPoint {
+            key: c.category.unwrap_or_else(|| UNCATEGORIZED.into()),
+            cents: c.total_cents,
+            highlighted: false,
+            usual_cents: c.usual_cents,
+            change: c.change,
+        })
+        .collect();
+    let label = if cv.to_date.is_some() {
+        "Spent so far"
+    } else {
+        "Spent"
+    };
+    Ok(ChartView {
+        metric: req.metric,
+        step: ChartStep::Category,
+        title: "Spending by category".into(),
+        range_label: req.range_label.clone(),
+        headline: ChartHeadline {
+            label: if points.is_empty() {
+                "No spending yet".into()
+            } else {
+                label.into()
+            },
+            cents: (!points.is_empty()).then(|| points.iter().map(|p| p.cents).sum()),
+            change_cents: None,
+            change_label: None,
+        },
+        points,
+        partial_key: None,
+    })
+}
+
+/// The key for spend with no category yet.
+const UNCATEGORIZED: &str = "Uncategorized";
 
 fn day_label(d: NaiveDate) -> String {
     d.format("%b %-d, %Y").to_string()
@@ -949,5 +1097,136 @@ mod tests {
         assert_eq!(v.headline.label, "No balances yet");
         assert_eq!(v.headline.cents, None);
         assert_eq!(v.headline.change_cents, None);
+    }
+
+    #[test]
+    fn period_belongs_to_categories_alone() {
+        assert_eq!(err_param("metric=spending&period=2026-10"), "period");
+        assert_eq!(err_param("metric=categories&range=3m"), "range");
+        assert_eq!(err_param("metric=categories&from=2026-01"), "from");
+        assert_eq!(
+            err_param("metric=categories&highlight=2026-10"),
+            "highlight"
+        );
+        assert_eq!(err_param("metric=categories&period=bogus"), "period");
+        assert_eq!(err_param("metric=categories&period=2027-01"), "period");
+        assert_eq!(
+            err_param("metric=categories&category=Demo Dining"),
+            "category"
+        );
+
+        let r = parse("metric=categories").unwrap();
+        assert_eq!(r.range_label, "Nov 2026");
+        assert_eq!((r.since, r.until), (Some(day(2026, 11, 1)), today()));
+        let r = parse("metric=categories&period=2026-Q3").unwrap();
+        assert_eq!(r.range_label, "Q3 2026");
+        assert_eq!(r.until, day(2026, 9, 30));
+        assert_eq!(
+            parse("metric=categories&period=last-month")
+                .unwrap()
+                .range_label,
+            "Oct 2026"
+        );
+    }
+
+    #[test]
+    fn categories_break_one_period_down_largest_first() {
+        let s = seed();
+        let v = chart(
+            &s,
+            &parse("metric=categories&period=2026-09").unwrap(),
+            today(),
+        )
+        .unwrap();
+        assert_eq!(v.step, ChartStep::Category);
+        assert_eq!(v.title, "Spending by category");
+        assert_eq!(
+            cents(&v),
+            [
+                ("Demo Groceries", 120_00, false),
+                ("Demo Dining", 60_00, false)
+            ]
+        );
+        assert_eq!(v.headline.label, "Spent");
+        assert_eq!(v.headline.cents, Some(180_00));
+        // One earlier month (Aug) is too little history for a usual.
+        assert!(v.points.iter().all(|p| p.usual_cents.is_none()));
+
+        let v = chart(&s, &parse("metric=categories").unwrap(), today()).unwrap();
+        assert_eq!(v.headline.label, "Spent so far");
+        assert_eq!(v.headline.cents, Some(30_00));
+        assert_eq!(v.partial_key, None);
+    }
+
+    #[test]
+    fn categories_carry_the_usual_and_its_change() {
+        let s = seed();
+        // Three earlier months of groceries (Aug–Oct) make a usual for Nov…
+        // but Nov is in progress, so no change is judged. Dec, judged in
+        // January, is finished.
+        s.upsert_transactions(&[spend("f", day(2026, 12, 3), 400_00, "Demo Groceries")])
+            .unwrap();
+        let jan = day(2027, 1, 10);
+        let pairs = vec![
+            ("metric".to_string(), "categories".to_string()),
+            ("period".to_string(), "2026-12".to_string()),
+        ];
+        let v = chart(&s, &parse_params(&pairs, jan).unwrap(), jan).unwrap();
+        let g = &v.points[0];
+        assert_eq!(g.key, "Demo Groceries");
+        // Median of Sep 120, Oct 90, Nov 30 (Aug starts before history).
+        assert_eq!(g.usual_cents, Some(90_00));
+        assert_eq!(g.change, Some(CategoryChange::Up));
+    }
+
+    #[test]
+    fn money_in_is_flows_in_lane_per_month() {
+        let s = seed();
+        let mut pay = spend("pay", day(2026, 10, 1), -2_000_00, "Demo Groceries");
+        pay.pfc_primary = Some("INCOME".into());
+        // A refund is not In.
+        let mut refund = spend("ref", day(2026, 10, 2), -25_00, "Demo Groceries");
+        refund.pfc_primary = Some("GENERAL_MERCHANDISE".into());
+        s.upsert_transactions(&[pay, refund]).unwrap();
+        let v = chart(&s, &parse("metric=in&range=3m").unwrap(), today()).unwrap();
+        assert_eq!(v.title, "Money in");
+        assert_eq!(v.step, ChartStep::Month);
+        assert_eq!(
+            cents(&v),
+            [
+                ("2026-09", 0, false),
+                ("2026-10", 2_000_00, false),
+                ("2026-11", 0, false),
+            ]
+        );
+        assert_eq!(v.headline.cents, Some(1_000_00));
+    }
+
+    #[test]
+    fn credit_and_loans_plot_their_own_balances() {
+        let s = with_balances();
+        let card = Account {
+            id: "card".into(),
+            name: "Demo Card (0000)".into(),
+            kind: AccountKind::Credit,
+            balance: Money::from_cents(-300_00),
+            ..chk()
+        };
+        let loan = Account {
+            id: "loan".into(),
+            name: "Demo Loan (0000)".into(),
+            kind: AccountKind::Loan,
+            balance: Money::from_cents(-9_000_00),
+            ..chk()
+        };
+        s.upsert_accounts(&[card.clone(), loan.clone()]).unwrap();
+        s.record_item_snapshot(&[card, loan], None, noon(day(2026, 11, 1)))
+            .unwrap();
+        let last = |q: &str| {
+            let v = chart(&s, &parse(q).unwrap(), today()).unwrap();
+            (v.title, v.points.last().unwrap().cents)
+        };
+        assert_eq!(last("metric=credit"), ("Credit cards".into(), -300_00));
+        assert_eq!(last("metric=loans"), ("Loans".into(), -9_000_00));
     }
 }

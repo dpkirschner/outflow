@@ -183,17 +183,23 @@ export const chartView: ChartView = {
     {
       "key": "2026-09",
       "cents": 210000,
-      "highlighted": false
+      "highlighted": false,
+      "usual_cents": null,
+      "change": null
     },
     {
       "key": "2026-10",
       "cents": 245000,
-      "highlighted": true
+      "highlighted": true,
+      "usual_cents": null,
+      "change": null
     },
     {
       "key": "2026-11",
       "cents": 80000,
-      "highlighted": false
+      "highlighted": false,
+      "usual_cents": null,
+      "change": null
     }
   ],
   "partial_key": "2026-11",

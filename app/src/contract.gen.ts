@@ -9,6 +9,7 @@ import type {
   ActivityRow,
   BalancesView,
   BuildInfo,
+  CardPayments,
   CategoriesVsUsual,
   CategorizeResult,
   CategoryEdit,
@@ -272,6 +273,8 @@ export const checkIn: CheckIn = {
       "month": null,
       "item_id": null,
       "status": null,
+      "bank": null,
+      "available_cents": null,
       "count": null,
       "gap_days": null,
       "per_charge": false,
@@ -294,6 +297,8 @@ export const checkIn: CheckIn = {
       "month": "2026-07",
       "item_id": null,
       "status": null,
+      "bank": null,
+      "available_cents": null,
       "count": null,
       "gap_days": 61,
       "per_charge": false,
@@ -316,6 +321,8 @@ export const checkIn: CheckIn = {
       "month": null,
       "item_id": null,
       "status": null,
+      "bank": null,
+      "available_cents": null,
       "count": null,
       "gap_days": null,
       "per_charge": false,
@@ -338,6 +345,8 @@ export const checkIn: CheckIn = {
       "month": "2026-10",
       "item_id": null,
       "status": null,
+      "bank": null,
+      "available_cents": null,
       "count": null,
       "gap_days": 30,
       "per_charge": false,
@@ -868,8 +877,51 @@ export const upkeep: Upkeep = {
     }
   ],
   "proposed_matches": 2,
+  "card_payments": [
+    {
+      "card_id": "acct-demo-card",
+      "card": "Demo Card",
+      "bank_id": "acct-demo-checking",
+      "bank": "Demo Checking",
+      "due": "2026-10-15",
+      "days_until": 5,
+      "cents": 80000,
+      "basis": "statement",
+      "closes": "2026-09-20",
+      "available_cents": 70000,
+      "state": "short",
+      "warn": true
+    }
+  ],
   "last_synced": 1768521600,
   "total": 3
+};
+
+export const cardPayments: CardPayments = {
+  "as_of": "2026-10-10",
+  "warn_days": 7,
+  "payments": [
+    {
+      "card_id": "acct-demo-card",
+      "card": "Demo Card",
+      "bank_id": "acct-demo-checking",
+      "bank": "Demo Checking",
+      "due": "2026-10-15",
+      "days_until": 5,
+      "cents": 80000,
+      "basis": "statement",
+      "closes": "2026-09-20",
+      "available_cents": 70000,
+      "state": "short",
+      "warn": true
+    }
+  ],
+  "not_checked": [
+    {
+      "card_id": "acct-demo-card-2",
+      "card": "Demo Store Card"
+    }
+  ]
 };
 
 export const buildInfo: BuildInfo = {

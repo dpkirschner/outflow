@@ -159,12 +159,17 @@ the product is for, and its deliberate limits, are in
   whose monthly cost (or, every few months, its latest charge) is more
   than 25% away from its usual; a recurring merchant that went late; a one-off
   charge that is large compared with your own spending (around your 95th
-  percentile); a connection or match review that needs attention; or a
+  percentile); a connection, match review or **card payment due** that
+  needs attention; or a
   **Finding** that is new this period (a wrong-card charge or price rise
   in it, an offer about to expire, a card choice that started in it).
   The thresholds are constants in `core`. Items about a place you visit
   every few weeks, or changes under $20 a month, are **minor**: still
   listed, folded at the end.
+- **Card payment due**: a card's next payment, estimated from its past
+  payments and balances: when, how much, and whether the account that
+  pays it holds enough. **Short**: it doesn't. **Tight**: less than 25%
+  to spare. Not a bill or a budget: a derived fact, and an estimate.
 - **Usual**: the middle value (median) of up to 12 periods of the same kind
   before this one. While a period is in progress, each earlier period is
   cut to the same day (**usual to date**), so Nov 1–8 reads against Oct

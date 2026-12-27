@@ -502,7 +502,7 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 
 // ── The answer, in words ────────────────────────────────────────────────────
 
-const ATTENTION = new Set(["connection", "match_review"]);
+const ATTENTION = new Set(["connection", "card_payment", "match_review"]);
 
 /** "Nov 8" for the usual-to-date day, else null. */
 function byDay(c: CheckInData): string | null {
@@ -970,7 +970,7 @@ interface Row {
   /** The amount is what it usually costs, not what was charged: Text Dim. */
   usual?: boolean;
   /** None: the row has nowhere to open, so its name is plain text. */
-  dest: "Flow" | "Settings" | "Find money" | null;
+  dest: "Flow" | "Holdings" | "Settings" | "Find money" | null;
   href: string;
   go?: () => void;
 }
@@ -1044,6 +1044,24 @@ function rowBody(
         dest: "Settings",
         href: `${pathOf("settings")}#connections`,
       };
+    case "card_payment": {
+      const due = day ? ` around ${dayLabel(day)}` : "";
+      const holds =
+        u.available_cents !== null && u.available_cents < 0
+          ? "nothing left"
+          : unsignedCents(u.available_cents ?? 0);
+      return {
+        note: u.status === "short" ? "short" : "tight",
+        warn: true,
+        name: `${u.label} payment`,
+        detail: `About ${unsignedCents(u.cents ?? 0)} due${due}; ${
+          u.bank ?? "the account that pays it"
+        } has ${holds} for it.`,
+        cents: null,
+        dest: "Holdings",
+        href: pathOf("holdings"),
+      };
+    }
     case "match_review": {
       const n = u.count ?? 0;
       return {

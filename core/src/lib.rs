@@ -2,6 +2,7 @@ pub mod activity;
 pub mod backup;
 pub mod balances;
 pub mod build;
+pub mod card_payments;
 pub mod categorize;
 pub mod chart;
 pub mod checkin;
@@ -31,6 +32,9 @@ pub use balances::{
     HoldingRow, PositionFilter, PositionPoint, PositionRow, Totals,
 };
 pub use build::{build_info, BuildInfo};
+pub use card_payments::{
+    card_payments, CardPayment, CardPayments, CoverState, PaymentBasis, UncheckedCard,
+};
 pub use categorize::{Categorizer, CategoryRule, MatchType, RuleSet};
 pub use chart::{
     chart, parse_params as parse_chart_params, ChartError, ChartHeadline, ChartMetric, ChartPoint,

@@ -139,6 +139,22 @@ fn render() -> String {
         decls!(&cfg, out, [BuildInfo]);
     }
 
+    // --- core::card_payments ---
+    {
+        use outflow_core::card_payments::*;
+        decls!(
+            &cfg,
+            out,
+            [
+                CoverState,
+                PaymentBasis,
+                CardPayment,
+                UncheckedCard,
+                CardPayments
+            ]
+        );
+    }
+
     // --- core::upkeep ---
     {
         use outflow_core::upkeep::*;

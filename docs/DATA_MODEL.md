@@ -329,6 +329,29 @@ change`. Visible accounts only.
   current month can read `contributions_unknown` and later flip to
   measurable. That's expected; nothing is estimated in between.
 
+### Card payments due (`core/src/card_payments.rs`)
+
+`card_payments(store, as_of)` behind `GET /api/card-payments` and
+`outflow card-payments`; `upkeep::summary` lists the ones to warn about.
+Plaid gives no statement balance or due date, so both are learned from
+stored rows and `balance_snapshots`. The constants are at the top of the
+module.
+
+- **Past payments**: a bank debit and a card credit of the same amount up
+  to 5 days apart, minus rejected matches. The day is the first leg's. A
+  card needs 2, the last within 75 days, else it's in `not_checked`.
+- **Due day**: the median day of the last 6 payments.
+- **Statement close**: the number of days (10–35) before a payment at which
+  the card's balance equalled it (within 0.5%) most often.
+- **Amount**: what the card owed at the close, less payments since, at most
+  what it owes now. A card credit already posted gives the exact amount.
+  With no close learned, what it owes now: an upper bound that can say
+  `covered` but never warns.
+- **Cover**: the paying account's balance less pending debits, taken by its
+  payments in due order. `short` below what's due, `tight` below 125% of
+  it. Pay landing before the due day isn't counted. `warn` = short or tight
+  within 7 days; an unposted payment stays open 7 days past its day.
+
 ### Check-in (`core/src/checkin.rs`)
 
 `checkin(store, period, today, now, offers, opts)` behind `GET /api/checkin` and

@@ -1009,6 +1009,17 @@ impl Store {
         rows.collect()
     }
 
+    /// `all_transactions` posted at or after `since` (epoch seconds).
+    pub fn transactions_since(&self, since: i64) -> rusqlite::Result<Vec<Transaction>> {
+        let sql = format!(
+            "SELECT {} FROM transactions WHERE {VISIBLE} AND posted >= ?1 ORDER BY posted ASC",
+            TXN_COLUMNS
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![since], row_to_txn)?;
+        rows.collect()
+    }
+
     /// Every transaction including hidden accounts' — for maintenance passes
     /// (flag rules, card-payment matching) that must keep hidden data correct
     /// so un-hiding restores a consistent account.

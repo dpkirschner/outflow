@@ -6,11 +6,16 @@
 //! - **Card-payment matches** waiting for review. A pair with a leg on a
 //!   hidden account still suppresses but isn't offered for review (the match
 //!   list drops it), so it isn't counted either.
+//! - **Card payments** due within a week that the paying account can't cover,
+//!   or only just (`card_payments`). Listed, not counted in `total`: that
+//!   counts things to do in Settings.
 //! - **Last synced**: the newest successful sync across connections
 //!   (`plaid_items.last_synced`, written only when a sync batch commits).
 
+use crate::card_payments::{card_payments, CardPayment};
 use crate::model::MatchStatus;
 use crate::store::Store;
+use chrono::NaiveDate;
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -32,6 +37,9 @@ pub struct Upkeep {
     pub connections: Vec<ConnectionIssue>,
     /// Card-payment matches waiting for review.
     pub proposed_matches: usize,
+    /// Card payments due soon that are short or tight (`warn`), soonest
+    /// first. Not in `total`.
+    pub card_payments: Vec<CardPayment>,
     /// Newest successful sync across connections, epoch seconds; None when
     /// nothing has synced (or nothing is linked).
     pub last_synced: Option<i64>,
@@ -39,8 +47,8 @@ pub struct Upkeep {
     pub total: usize,
 }
 
-/// The upkeep summary.
-pub fn summary(store: &Store) -> rusqlite::Result<Upkeep> {
+/// The upkeep summary, with card payments judged as of `today`.
+pub fn summary(store: &Store, today: NaiveDate) -> rusqlite::Result<Upkeep> {
     let items = store.plaid_items()?;
     let connections: Vec<ConnectionIssue> = items
         .iter()
@@ -70,6 +78,11 @@ pub fn summary(store: &Store) -> rusqlite::Result<Upkeep> {
         total: connections.len() + proposed_matches,
         connections,
         proposed_matches,
+        card_payments: card_payments(store, today)?
+            .payments
+            .into_iter()
+            .filter(|p| p.warn)
+            .collect(),
         last_synced,
     })
 }
@@ -80,6 +93,10 @@ mod tests {
     use crate::model::{Account, AccountKind, MatchConfidence, Transaction, TxnFlag};
     use crate::money::Money;
     use crate::store::PlaidBatch;
+
+    fn today() -> NaiveDate {
+        crate::period::local_day(1_800_000_000)
+    }
 
     fn acct(id: &str) -> Account {
         Account {
@@ -133,12 +150,13 @@ mod tests {
     #[test]
     fn empty_store_needs_nothing() {
         let s = Store::open_in_memory().unwrap();
-        let u = summary(&s).unwrap();
+        let u = summary(&s, today()).unwrap();
         assert_eq!(
             u,
             Upkeep {
                 connections: vec![],
                 proposed_matches: 0,
+                card_payments: vec![],
                 last_synced: None,
                 total: 0
             }
@@ -178,7 +196,7 @@ mod tests {
         }
         s.set_plaid_item_status("it2", "login_required").unwrap();
 
-        let u = summary(&s).unwrap();
+        let u = summary(&s, today()).unwrap();
         assert_eq!(
             u.connections,
             vec![ConnectionIssue {

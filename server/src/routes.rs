@@ -1001,7 +1001,30 @@ async fn has_credit_account(State(state): State<AppState>) -> ApiResult<bool> {
 /// the newest successful sync (core::upkeep).
 async fn upkeep(State(state): State<AppState>) -> ApiResult<outflow_core::Upkeep> {
     with_store(&state, |s| {
-        outflow_core::upkeep(s).map_err(|e| e.to_string())
+        outflow_core::upkeep(s, today_local()).map_err(|e| e.to_string())
+    })
+    .await
+    .map(Json)
+}
+
+#[derive(Deserialize)]
+struct CardPaymentsParams {
+    /// Judge from this day (`YYYY-MM-DD`) instead of today.
+    as_of: Option<String>,
+}
+
+/// Each card's next payment and whether its account covers it
+/// (core::card_payments).
+async fn card_payments(
+    State(state): State<AppState>,
+    Query(p): Query<CardPaymentsParams>,
+) -> ApiResult<outflow_core::CardPayments> {
+    let as_of = match blank(p.as_of.as_deref()) {
+        Some(s) => outflow_core::parse_day(s).map_err(ApiError::bad_request)?,
+        None => today_local(),
+    };
+    with_store(&state, move |s| {
+        outflow_core::card_payments(s, as_of).map_err(|e| e.to_string())
     })
     .await
     .map(Json)
@@ -1130,6 +1153,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/has_credit_account", get(has_credit_account))
         .route("/sync_log", get(sync_log))
         .route("/upkeep", get(upkeep))
+        .route("/card-payments", get(card_payments))
         .route("/version", get(version))
         .route("/categorize", post(categorize))
         .route("/categorize_llm", post(categorize_llm))
@@ -1308,6 +1332,18 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let want = outflow_core::build::VERSION.map(|s| serde_json::json!(s));
         assert_eq!(v["version"], want.unwrap_or(serde_json::Value::Null));
+    }
+
+    #[tokio::test]
+    async fn card_payments_take_an_as_of_day() {
+        let app = app_with_two_accounts();
+        let (status, v) = get_json(app.clone(), "/card-payments?as_of=2026-10-10").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(v["as_of"], "2026-10-10");
+        assert_eq!(v["warn_days"], 7);
+        assert_eq!(v["payments"], serde_json::json!([]));
+        let (status, _) = get_json(app, "/card-payments?as_of=soon").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

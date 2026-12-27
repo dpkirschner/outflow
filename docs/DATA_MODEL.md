@@ -342,7 +342,8 @@ module.
   card needs 2, the last within 75 days, else it's in `not_checked`.
 - **Due day**: the median day of the last 6 payments.
 - **Statement close**: the number of days (10–35) before a payment at which
-  the card's balance equalled it (within 0.5%) most often.
+  the card's balance equalled it (within 1%) most often; the closest
+  match wins a tie.
 - **Amount**: what the card owed at the close, less payments since, at most
   what it owes now. A card credit already posted gives the exact amount.
   With no close learned, what it owes now: an upper bound that can say

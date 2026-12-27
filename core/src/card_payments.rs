@@ -51,7 +51,7 @@ const SETTLE_DAYS: i64 = 7;
 /// breaks a tie (an idle card shows the statement amount for days on end).
 const LAG_DAYS: std::ops::RangeInclusive<i64> = 10..=35;
 const USUAL_LAG: i64 = 25;
-const MATCH_PER_MILLE: i64 = 5;
+const MATCH_PER_MILLE: i64 = 10;
 /// How old a snapshot may be and still stand for the close day.
 const CLOSE_SNAPSHOT_DAYS: i64 = 3;
 /// Rows and snapshots older than this are not read.
@@ -465,23 +465,23 @@ fn typical_day(past: &[&Paid]) -> NaiveDate {
 }
 
 /// Days from statement close to payment: the gap at which the most past
-/// payments equalled the card's balance. None when none ever did.
+/// payments equalled the card's balance, the closest match winning a tie,
+/// then the usual gap. None when none ever did.
 fn close_lag(past: &[&Paid], balances: &BTreeMap<NaiveDate, i64>) -> Option<i64> {
     LAG_DAYS
-        .map(|lag| {
-            let votes = past
+        .filter_map(|lag| {
+            let misses: Vec<i64> = past
                 .iter()
-                .filter(|p| {
-                    balances
-                        .get(&(p.first - Days::new(lag as u64)))
-                        .is_some_and(|b| close_to(-b, p.card.amount.cents()))
+                .filter_map(|p| {
+                    let owed = -balances.get(&(p.first - Days::new(lag as u64)))?;
+                    let paid = p.card.amount.cents();
+                    close_to(owed, paid).then_some((owed - paid).abs())
                 })
-                .count();
-            (votes, lag)
+                .collect();
+            (!misses.is_empty()).then(|| (misses.len(), misses.iter().sum::<i64>(), lag))
         })
-        .filter(|(votes, _)| *votes > 0)
-        .max_by_key(|(votes, lag)| (*votes, -(lag - USUAL_LAG).abs(), *lag))
-        .map(|(_, lag)| lag)
+        .max_by_key(|(votes, miss, lag)| (*votes, -miss, -(lag - USUAL_LAG).abs()))
+        .map(|(_, _, lag)| lag)
 }
 
 #[cfg(test)]
@@ -614,6 +614,24 @@ mod tests {
         assert_eq!(p.basis, Some(PaymentBasis::Statement));
         assert_eq!(p.available_cents, Some(2_000_00));
         assert_eq!((p.state, p.warn), (CoverState::Covered, false));
+    }
+
+    #[test]
+    fn a_near_match_finds_the_close_and_the_nearest_wins() {
+        let mut w = World::new();
+        w.pay("card", "2026-08-15", 500_00);
+        w.pay("card", "2026-09-15", 1_000_00);
+        w.snap("card", "2026-08-21", -1_005_20); // 25 days before, 0.52% off
+        w.snap("card", "2026-08-24", -1_008_00); // 22 days before, 0.8% off
+        w.snap("card", "2026-09-20", -800_00);
+        w.snap("chk", "2026-10-09", 700_00);
+        let p = w.one("2026-10-10");
+        assert_eq!(p.closes.as_deref(), Some("2026-09-20"));
+        assert_eq!((p.cents, p.warn), (Some(800_00), true));
+        // Past 1% it's no match at all.
+        w.snaps.retain(|s| s.account_id == "chk");
+        w.snap("card", "2026-08-21", -1_011_00);
+        assert_eq!(w.one("2026-10-10").closes, None);
     }
 
     #[test]

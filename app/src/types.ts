@@ -718,7 +718,7 @@ export type MonthMark = {
   worse: boolean,
 };
 
-export type UnusualKind = "connection" | "match_review" | "new_recurring" | "recurring_up" | "recurring_down" | "large_charge" | "late" | "finding";
+export type UnusualKind = "connection" | "match_review" | "card_payment" | "new_recurring" | "recurring_up" | "recurring_down" | "large_charge" | "late" | "finding";
 
 /**
  * One unusual item. Which fields are set depends on `kind`; each item
@@ -761,10 +761,17 @@ export type Unusual = {
    */
   month: string | null,
   /**
-   * Connection: Plaid item and its status.
+   * Connection: Plaid item and its status. Card payment: `short` or
+   * `tight`; `cents` is the expected payment, `day` when it's due,
+   * `account_id` the card.
    */
   item_id: string | null,
   status: string | null,
+  /**
+   * Card payment: the account that pays it, and what it holds for it.
+   */
+  bank: string | null,
+  available_cents: number | null,
   /**
    * Match review: how many wait.
    */
@@ -885,6 +892,72 @@ export type BuildInfo = {
   version: string | null,
 };
 
+export type CoverState = "covered" | "tight" | "short" | "unknown";
+
+/**
+ * Where `cents` comes from.
+ */
+export type PaymentBasis = "credited" | "statement" | "balance";
+
+/**
+ * One card's next payment.
+ */
+export type CardPayment = {
+  card_id: string,
+  card: string,
+  /**
+   * The account that pays it.
+   */
+  bank_id: string,
+  bank: string,
+  /**
+   * Expected day, `YYYY-MM-DD`, and days from the as-of day (negative
+   * when the day has passed and the payment hasn't posted).
+   */
+  due: string,
+  days_until: number,
+  /**
+   * Expected amount, positive; None before the statement closes.
+   */
+  cents: number | null,
+  basis: PaymentBasis | null,
+  /**
+   * Estimated statement close, `YYYY-MM-DD`.
+   */
+  closes: string | null,
+  /**
+   * What's in the bank account for this payment: its balance less pending
+   * debits and the payments due before this one. None without a balance.
+   */
+  available_cents: number | null,
+  state: CoverState,
+  /**
+   * Short or tight, and due within `warn_days`.
+   */
+  warn: boolean,
+};
+
+/**
+ * A card that owes money but has no payment pattern to go by.
+ */
+export type UncheckedCard = {
+  card_id: string,
+  card: string,
+};
+
+export type CardPayments = {
+  /**
+   * The day this is judged from, `YYYY-MM-DD`.
+   */
+  as_of: string,
+  warn_days: number,
+  /**
+   * Soonest first.
+   */
+  payments: Array<CardPayment>,
+  not_checked: Array<UncheckedCard>,
+};
+
 /**
  * A connection that needs the owner.
  */
@@ -909,6 +982,11 @@ export type Upkeep = {
    * Card-payment matches waiting for review.
    */
   proposed_matches: number,
+  /**
+   * Card payments due soon that are short or tight (`warn`), soonest
+   * first. Not in `total`.
+   */
+  card_payments: Array<CardPayment>,
   /**
    * Newest successful sync across connections, epoch seconds; None when
    * nothing has synced (or nothing is linked).

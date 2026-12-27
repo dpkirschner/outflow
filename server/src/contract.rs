@@ -352,6 +352,8 @@ fn checkin() -> outflow_core::CheckIn {
         month: Some("2026-10".into()),
         item_id: None,
         status: None,
+        bank: None,
+        available_cents: None,
         count: None,
         gap_days: Some(30),
         per_charge: false,
@@ -1034,6 +1036,35 @@ fn match_view() -> MatchView {
     }
 }
 
+fn card_payment() -> outflow_core::CardPayment {
+    outflow_core::CardPayment {
+        card_id: "acct-demo-card".into(),
+        card: "Demo Card".into(),
+        bank_id: checking().id,
+        bank: "Demo Checking".into(),
+        due: "2026-10-15".into(),
+        days_until: 5,
+        cents: Some(80_000),
+        basis: Some(outflow_core::PaymentBasis::Statement),
+        closes: Some("2026-09-20".into()),
+        available_cents: Some(70_000),
+        state: outflow_core::CoverState::Short,
+        warn: true,
+    }
+}
+
+fn card_payments() -> outflow_core::CardPayments {
+    outflow_core::CardPayments {
+        as_of: "2026-10-10".into(),
+        warn_days: 7,
+        payments: vec![card_payment()],
+        not_checked: vec![outflow_core::UncheckedCard {
+            card_id: "acct-demo-card-2".into(),
+            card: "Demo Store Card".into(),
+        }],
+    }
+}
+
 fn upkeep() -> outflow_core::Upkeep {
     outflow_core::Upkeep {
         connections: vec![outflow_core::ConnectionIssue {
@@ -1042,6 +1073,7 @@ fn upkeep() -> outflow_core::Upkeep {
             status: "login_required".into(),
         }],
         proposed_matches: 2,
+        card_payments: vec![card_payment()],
         last_synced: Some(T0 + DAY),
         total: 3,
     }
@@ -1158,6 +1190,7 @@ fn entries() -> Vec<(&'static str, String)> {
         ("SyncEntry", j(sync_entry())),
         ("SyncReport", j(sync_report())),
         ("Upkeep", j(upkeep())),
+        ("CardPayments", j(card_payments())),
         (
             "BuildInfo",
             j(outflow_core::BuildInfo {

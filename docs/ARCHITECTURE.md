@@ -79,8 +79,11 @@ money            i64-cents type, decimal parse, display
           │                worth change, earned − spent, saved, each with its
           │                usual, plus the unusual list (reuses stock, query
           │                flow_over, recurring::build)
+          ├ card_payments  card_payments() → CardPayments: each card's next
+          │                payment, estimated from past payments and balance
+          │                snapshots, against the account that pays it
           ├ upkeep         summary() → Upkeep: connections not ok, matches to
-          │                review, last sync (Settings, status, check-in)
+          │                review, payments not covered, last sync (Settings, status, check-in)
           ├ reset          preview() → ResetPreview: what reset_data loses
           │                for good (Plaid's 90-day re-fetch window)
           ├ categorize     RuleSet, precedence

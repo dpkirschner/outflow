@@ -106,7 +106,9 @@ open.
    because the data exists.
 2. **Same numbers for the person and the agent.** The screen never shows
    a figure the API can't produce.
-3. **Show, don't judge.** No budgets or targets. Point out what's unusual
+3. **Show, don't judge.** No budgets or targets. (A card payment that
+   exceeds the cash that funds it is a derived fact, not a budget, so the
+   app does say that.) Point out what's unusual
    relative to the person's own history and leave the decision to them.
 4. **Nothing hidden, nothing double-counted.** Transfers and card
    payments stay visible in their own lane; they never inflate spending.

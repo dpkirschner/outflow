@@ -19,7 +19,8 @@
 //!   `LARGE_CHARGE_MIN_HISTORY` charges; at most `LARGE_CHARGE_MAX_ITEMS`,
 //!   largest first.
 //! - **Attention**: a connection not "ok", card-payment matches waiting for
-//!   review (`upkeep::summary`). These are about now, so they show for any
+//!   review, a card payment due within a week that the paying account can't
+//!   cover or only just (`upkeep::summary`). These are about now, so they show for any
 //!   period.
 //!
 //! - **Usual to date** (a period in progress): each earlier period cut to
@@ -63,6 +64,7 @@
 //! A check that can't run is listed in `not_checked` with its reason, so the
 //! screen says why instead of showing nothing.
 
+use crate::card_payments::CoverState;
 use crate::find::{self, Evidence, FindOptions, Finding, FindingKind};
 use crate::model::Transaction;
 use crate::money::Money;
@@ -249,6 +251,9 @@ pub enum UnusualKind {
     Connection,
     /// Card-payment matches waiting for review.
     MatchReview,
+    /// A card payment due within a week that the account paying it can't
+    /// cover (`status` short) or only just (tight).
+    CardPayment,
     /// A recurring merchant whose first charge falls in the period.
     NewRecurring,
     /// A recurring merchant's month more than 25% above its usual.
@@ -290,9 +295,14 @@ pub struct Unusual {
     pub day: Option<String>,
     /// The month a recurring change was judged on, `YYYY-MM`.
     pub month: Option<String>,
-    /// Connection: Plaid item and its status.
+    /// Connection: Plaid item and its status. Card payment: `short` or
+    /// `tight`; `cents` is the expected payment, `day` when it's due,
+    /// `account_id` the card.
     pub item_id: Option<String>,
     pub status: Option<String>,
+    /// Card payment: the account that pays it, and what it holds for it.
+    pub bank: Option<String>,
+    pub available_cents: Option<i64>,
     /// Match review: how many wait.
     pub count: Option<usize>,
     /// Recurring: the merchant's usual days between charges.
@@ -335,6 +345,8 @@ impl Unusual {
             month: None,
             item_id: None,
             status: None,
+            bank: None,
+            available_cents: None,
             count: None,
             gap_days: None,
             per_charge: false,
@@ -470,7 +482,7 @@ pub fn checkin(
         to_date: elapsed.map(|_| today.min(period.last_day()).to_string()),
     };
 
-    let mut unusual = attention(store)?;
+    let mut unusual = attention(store, today)?;
     let mut not_checked = Vec::new();
 
     // Recurring: per month of the period that the rules allow.
@@ -668,7 +680,10 @@ pub fn checkin(
     // Findings, minor last. Stable, so equal items keep the order they were
     // found in.
     unusual.sort_by_key(|u| {
-        let attention = matches!(u.kind, UnusualKind::Connection | UnusualKind::MatchReview);
+        let attention = matches!(
+            u.kind,
+            UnusualKind::Connection | UnusualKind::MatchReview | UnusualKind::CardPayment
+        );
         (
             !attention,
             u.minor,
@@ -877,10 +892,10 @@ fn summary(c: &NetWorthChange) -> NetWorthSummary {
     }
 }
 
-/// Connections and match reviews that need the owner now: the upkeep
+/// Connections, card payments and match reviews that need the owner now: the upkeep
 /// summary (`upkeep::summary`), so the numbers match Settings and `status`.
-fn attention(store: &Store) -> rusqlite::Result<Vec<Unusual>> {
-    let up = upkeep::summary(store)?;
+fn attention(store: &Store, today: NaiveDate) -> rusqlite::Result<Vec<Unusual>> {
+    let up = upkeep::summary(store, today)?;
     let mut out: Vec<Unusual> = up
         .connections
         .into_iter()
@@ -891,6 +906,23 @@ fn attention(store: &Store) -> rusqlite::Result<Vec<Unusual>> {
             u
         })
         .collect();
+    out.extend(up.card_payments.into_iter().map(|p| {
+        let mut u = Unusual::new(UnusualKind::CardPayment, p.card);
+        u.cents = p.cents;
+        u.account_id = Some(p.card_id);
+        u.day = Some(p.due);
+        u.status = Some(
+            if p.state == CoverState::Short {
+                "short"
+            } else {
+                "tight"
+            }
+            .into(),
+        );
+        u.bank = Some(p.bank);
+        u.available_cents = p.available_cents;
+        u
+    }));
     if up.proposed_matches > 0 {
         let mut u = Unusual::new(UnusualKind::MatchReview, "Card payments to review");
         u.count = Some(up.proposed_matches);

@@ -302,6 +302,10 @@ fn read_path(cmd: &Cmd, today: NaiveDate) -> Result<Option<String>, Fail> {
             };
             with_query(path, &q)
         }
+        Cmd::CardPayments { as_of } => {
+            let q: Vec<String> = as_of.iter().map(|d| format!("as_of={d}")).collect();
+            with_query("/card-payments", &q)
+        }
         Cmd::Balances { history, period } => {
             let range = history_period(*history, period, today)?;
             if !*history {

@@ -362,6 +362,13 @@ pub(crate) enum Cmd {
         #[arg(long, value_name = "MERCHANT", group = "find_mark")]
         unreview: Option<String>,
     },
+    /// Each card's next payment: when it's due, what it will likely pull,
+    /// and whether the account that pays it can cover it.
+    CardPayments {
+        /// Judge from this day instead of today (YYYY-MM-DD).
+        #[arg(long, value_name = "DAY", value_parser = outflow_core::parse_day)]
+        as_of: Option<NaiveDate>,
+    },
     /// What needs you (connections, card payments to review, last sync),
     /// then recent sync runs. --json: {"version": ..., "upkeep": ...,
     /// "sync_log": [...]}; version is this CLI's build locally, the server's
@@ -1572,6 +1579,15 @@ fn cmd_checkin(
                 u.label,
                 u.status.as_deref().unwrap_or("?")
             ),
+            UnusualKind::CardPayment => format!(
+                "payment     {}  about {} due {}, {} holds {} ({})",
+                u.label,
+                amt(u.cents),
+                u.day.as_deref().unwrap_or("?"),
+                u.bank.as_deref().unwrap_or("?"),
+                amt(u.available_cents),
+                u.status.as_deref().unwrap_or("?")
+            ),
             UnusualKind::MatchReview => {
                 format!(
                     "review      {} card payment(s) to review",
@@ -1993,9 +2009,55 @@ fn cmd_activity(store: &Store, a: &ActivityArgs, json: bool) -> CliResult {
     Ok(())
 }
 
+fn cmd_card_payments(store: &Store, as_of: Option<NaiveDate>, json: bool) -> CliResult {
+    let c = outflow_core::card_payments(store, as_of.unwrap_or_else(today_local))
+        .map_err(|e| format!("{e}"))?;
+    if json {
+        return json_out(&c);
+    }
+    if c.payments.is_empty() {
+        println!("no card payments expected");
+    }
+    for p in &c.payments {
+        println!("{}", card_payment_line(p));
+    }
+    for u in &c.not_checked {
+        println!("not checked  {} (too few past payments)", u.card);
+    }
+    Ok(())
+}
+
+/// "short    Demo Card  $800.00 due 2026-10-15, Demo Checking holds $700.00".
+fn card_payment_line(p: &outflow_core::CardPayment) -> String {
+    use outflow_core::{CoverState, PaymentBasis};
+    let state = match p.state {
+        CoverState::Covered => "covered",
+        CoverState::Tight => "tight",
+        CoverState::Short => "short",
+        CoverState::Unknown => "unknown",
+    };
+    let amount = match (p.cents, p.basis) {
+        (Some(c), Some(PaymentBasis::Balance)) => format!("up to {}", dollars(c)),
+        (Some(c), Some(PaymentBasis::Statement)) => format!("about {}", dollars(c)),
+        (Some(c), _) => dollars(c),
+        (None, _) => match &p.closes {
+            Some(d) => format!("statement closes about {d},"),
+            None => "amount unknown,".into(),
+        },
+    };
+    let holds = match p.available_cents {
+        Some(c) => format!("holds {}", dollars(c)),
+        None => "has no balance".into(),
+    };
+    format!(
+        "{state:<8} {}  {amount} due {}, {} {holds}",
+        p.card, p.due, p.bank
+    )
+}
+
 fn cmd_status(store: &Store, limit: usize, json: bool) -> CliResult {
     let log = store.sync_log(limit).map_err(|e| format!("{e}"))?;
-    let up = outflow_core::upkeep(store).map_err(|e| format!("{e}"))?;
+    let up = outflow_core::upkeep(store, today_local()).map_err(|e| format!("{e}"))?;
     let version = outflow_core::build::VERSION;
     if json {
         // Field order as server mode prints it (json! would sort the keys).
@@ -2038,7 +2100,7 @@ fn print_upkeep(up: &outflow_core::Upkeep) {
         Some(t) => println!("last synced {}", date_label(t)),
         None => println!("never synced"),
     }
-    if up.total == 0 {
+    if up.total == 0 && up.card_payments.is_empty() {
         println!("nothing needs you");
     }
     for c in &up.connections {
@@ -2046,6 +2108,9 @@ fn print_upkeep(up: &outflow_core::Upkeep) {
             "connection  {}: {} ({})",
             c.institution, c.status, c.item_id
         );
+    }
+    for p in &up.card_payments {
+        println!("payment     {}", card_payment_line(p));
     }
     if up.proposed_matches > 0 {
         println!(
@@ -2204,6 +2269,7 @@ fn run(cli: Cli) -> CliResult {
         Cmd::Holdings(args) => cmd_holdings(&store, &args, cli.json),
         Cmd::Activity(args) => cmd_activity(&store, &args, cli.json),
         Cmd::Matches { action } => cmd_matches(&store, &action, cli.json),
+        Cmd::CardPayments { as_of } => cmd_card_payments(&store, as_of, cli.json),
         Cmd::Status { limit } => cmd_status(&store, limit, cli.json),
         Cmd::Find {
             file,

@@ -12,3 +12,6 @@
 
 # SimpleFIN's public demo login, quoted in an old GOTCHAS entry.
 email  commit:5f5037e660
+
+# GitHub's public support address, on a dependabot commit.
+email  commit:c6ad444

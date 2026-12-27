@@ -5,6 +5,18 @@ from 0 each month). Each section is drafted from commit subjects by
 git-cliff (`cliff.toml`) through `scripts/release.py`; big releases open
 with a short summary. See `docs/RELEASING.md`.
 
+## v2026.12.0 (2026-12-27)
+
+### Features
+
+- Card payments due, and whether checking covers them: for each card, the
+  next payment is estimated from what it owed when its statement closed
+  and compared with the account that pays it. Check-in and Upkeep warn
+  when a payment due within 7 days won't fit, or only just does. Also
+  `GET /api/card-payments` and `outflow card-payments [--as-of DATE]`.
+  Income isn't counted, and a card needs some payment history first
+  (ho-bfv) ([6adcc8e](https://github.com/dpkirschner/outflow/commit/6adcc8e), [ff8a4e4](https://github.com/dpkirschner/outflow/commit/ff8a4e4))
+
 ## v2026.11.10 (2026-11-28)
 
 ### Features

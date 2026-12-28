@@ -285,6 +285,10 @@ proposed /matches?status=proposed
 chart_spending /chart?metric=spending
 chart_spending_all /chart?metric=spending&range=all
 chart_net_worth /chart?metric=net_worth
+chart_in /chart?metric=in
+chart_credit /chart?metric=credit
+chart_loans /chart?metric=loans
+chart_categories /chart?metric=categories&period=last-month
 EOF
   code=$(api_get version /version)
   if [ "$code" = 200 ]; then

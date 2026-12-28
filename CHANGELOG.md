@@ -5,6 +5,12 @@ from 0 each month). Each section is drafted from commit subjects by
 git-cliff (`cliff.toml`) through `scripts/release.py`; big releases open
 with a short summary. See `docs/RELEASING.md`.
 
+## v2026.12.1 (2026-12-28)
+
+### Features
+
+- Embed chart: new metrics `in` (monthly income), `credit` and `loans` (drawn as the amount owed), and `categories`, one period's spending per category against its usual, with far-from-usual categories in full ink and rows that don't fit folded into "N more" (ho-9el) ([f64fa55](https://github.com/dpkirschner/outflow/commit/f64fa55))
+
 ## v2026.12.0 (2026-12-27)
 
 ### Features
